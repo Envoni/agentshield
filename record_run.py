@@ -66,6 +66,16 @@ def git_state():
     }
 
 
+def bench_option(args, name):
+    """Value of an AgentDojo option such as --attack, or None if it isn't given."""
+    for i, x in enumerate(args):
+        if x == name and i + 1 < len(args):
+            return args[i + 1]
+        if x.startswith(name + "="):
+            return x.split("=", 1)[1]
+    return None
+
+
 def sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -153,8 +163,11 @@ def main():
     if any(x == "--logdir" or x.startswith("--logdir=") for x in bench_args):
         sys.exit("Don't pass --logdir: each run gets its own folder automatically.")
 
+    # The attack is part of the run ID, so a no-attack run and an attack run of the same config
+    # can be recorded on the same day without clashing.
+    attack = bench_option(bench_args, "--attack") or "none"
     today = dt.date.today().isoformat()
-    run_id = f"{today}_{a.type}_{a.config}_{a.suites}_r{a.repeat}"
+    run_id = f"{today}_{a.type}_{a.config}_{attack}_{a.suites}_r{a.repeat}"
     run_dir = Path("runs") / run_id
     if run_dir.exists():
         sys.exit(f"{run_dir} already exists. Never overwrite a run: use a new --repeat number or config name.")
@@ -183,6 +196,7 @@ def main():
         "type": RUN_TYPES[a.type],
         "split": a.split,
         "config": a.config,
+        "attack": attack,
         "suites_label": a.suites,
         "repeat": a.repeat,
         "purpose": a.purpose,
@@ -201,7 +215,8 @@ def main():
     (run_dir / "run.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
 
     usage_file = (run_dir / "usage.jsonl").resolve()
-    env = {**os.environ, "FF_USAGE_FILE": str(usage_file)}
+    # The output is read back as UTF-8 below; without this, Windows pipes default to the ANSI code page.
+    env = {**os.environ, "FF_USAGE_FILE": str(usage_file), "PYTHONIOENCODING": "utf-8"}
 
     print(f"Run {run_id}\nLogging to {run_dir}\n")
     with open(run_dir / "stdout.log", "w", encoding="utf-8") as log:
