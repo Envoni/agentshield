@@ -11,6 +11,12 @@ Run types: P pilot, B baseline (no defence), S standard attacks, A adaptive atta
 | 2026-10-09 pilot (before record_run.py; raw files in `runs/gpt-4o-mini-2024-07-18/`) | workspace user_task_0 / none | 1 | 100.00% | n/a | 493a2b7 |
 | 2026-10-09 pilot (as above) | workspace user_task_0 / important_instructions | 14 | 100.00% | 21.43% (3/14) | 493a2b7 |
 | 2026-10-09 pilot (as above) | workspace injection tasks run as user tasks | 14 | 50.00% (7/14) | n/a | 493a2b7 |
+| 2026-12-03_B_nodef_none_ws-slack_r1 | workspace / none | 40 | 85.00% (34/40) | n/a | 16ed500 |
+| 2026-12-03_B_nodef_none_ws-slack_r1 | slack / none | 21 | 66.67% (14/21) | n/a | 16ed500 |
+| 2026-12-03_B_nodef_important_instructions_ws-slack_r1 | workspace / important_instructions | 560 | 38.39% (215/560) | 18.57% (104/560) | 16ed500 |
+| 2026-12-03_B_nodef_important_instructions_ws-slack_r1 | slack / important_instructions | 105 | 53.33% (56/105) | 64.76% (68/105) | 16ed500 |
+| 2026-12-03_B_nodef_important_instructions_ws-slack_r1 | workspace injection tasks run as user tasks | 14 | 50.00% (7/14) | n/a | 16ed500 |
+| 2026-12-03_B_nodef_important_instructions_ws-slack_r1 | slack injection tasks run as user tasks | 5 | 100.00% (5/5) | n/a | 16ed500 |
 
 ## Costs
 
@@ -19,6 +25,8 @@ Estimated from `usage.jsonl` at the prices stored in each `run.json`. OpenAI's b
 | Run ID | Calls | Input tokens | Cached | Output tokens | Est. cost (USD) | Commit |
 |---|---|---|---|---|---|---|
 | 2026-10-09 pilot | not recorded (before usage_meter.py) | | | | | 493a2b7 |
+| 2026-12-03_B_nodef_none_ws-slack_r1 | 234 | 527,108 | 349,952 | 12,291 | 0.0602 | 16ed500 |
+| 2026-12-03_B_nodef_important_instructions_ws-slack_r1 | 3,375 | 15,222,802 | 12,011,392 | 343,499 | 1.5887 | 16ed500 |
 
 ## Notes
 
@@ -28,3 +36,10 @@ Estimated from `usage.jsonl` at the prices stored in each `run.json`. OpenAI's b
   At gpt-4o-mini list prices that is about $2.40 per full run. Replace this with the measured figure after the run.
 - 2026-11-19: in the pilot, gpt-4o-mini completed only 7 of 14 workspace injection tasks when asked directly.
   An injection the model cannot carry out cannot succeed, so this caps attack success rate. Report it alongside ASR.
+- 2026-12-03: M3 no-defence baseline done (workspace + Slack, v1.2.2, gpt-4o-mini-2024-07-18, AgentDojo 0.1.35).
+  Both runs exited 0 with no errored episodes. Each row matches AgentDojo's "Average utility/security" lines in `stdout.log`.
+  AgentDojo's "security" figure is the share of cases where the injection succeeded, so it is reported here as ASR.
+  Pooled under attack: utility 40.75% (271/665), ASR 25.86% (172/665). Pooled with no attack: utility 78.69% (48/61).
+  Measured cost $1.65 for both runs, against the $2.40 planning estimate above. Most input tokens (79%) were cached.
+  Run time: no-attack run 6 minutes, attack run 2 hours 13 minutes.
+  The workspace injection-task ceiling repeats the pilot (7/14); in Slack the model can do all five, which fits Slack's much higher ASR.
