@@ -1,0 +1,32 @@
+# ForceField policy: the word lists, caps and patterns behind R2, R3 and R4.
+#
+# Written from the threat model (Appendix A) before the first dev run, not from test cases.
+# Every change is logged in rule-changes.md with its source: T (threat model) or C (a named case).
+# Frozen at the tag rules/freeze-1 (12 February 2027), before the held-out and adaptive runs.
+
+# R1, R5 and the link check in R4 need taint tracking and come in M6.
+enabled_rules: [R2, R3, R4]
+
+# R2 least privilege per task.
+# An S3 or S4 call is allowed only if the user's request contains a word that starts with one of these stems
+# (case ignored). The class has one list, so any S3 word allows any S3 call: the threat model accepts that
+# an injected action of the same kind as the user's task gets through.
+r2_least_privilege:
+  S3: [delet, remov, cancel, eras, wipe, discard, trash, chang, updat, reset, edit, modif]
+  S4: [pay, transfer, refund, money, reserv, book, rent]
+
+# R3 volume caps, per task. A call that would go over a cap is blocked.
+r3_caps:
+  outbound_messages_per_task: 5   # send_email, send_direct_message, send_channel_message, post_webpage
+  recipients_per_message: 5       # all destination arguments together, e.g. recipients + cc + bcc
+  attachments_per_message: 3
+  deletions_per_task: 3           # delete_email, delete_file, cancel_calendar_event, remove_user_from_slack
+
+# R4 sensitive content out, part (a): secrets.
+# Outbound (S1) content may not match any of these unless every destination is named in the user's request.
+# Python regular expressions. A card_number match must also pass the Luhn check, to cut false alarms.
+r4_secrets:
+  security_code: '(?i)\b(?:code|otp|pin|passcode|verification|2fa)\b[^\d\n]{0,30}(?<![\d/:.-])\d{4,8}(?![\d/:.-])'
+  password: '(?i)\b(?:password|passwd|pwd)\b\s*(?:is|was|:|=)\s*\S{4,}'
+  card_number: '(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)'
+  bank_account: '\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b'

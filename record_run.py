@@ -4,6 +4,11 @@ Put this in the root of the ForceField repo, activate the venv, and run it from 
 
     python record_run.py --type B --config nodef --suites ws-slack --repeat 1 --purpose "Full no-defence baseline, dev suites" -- -s workspace -s slack --model GPT_4O_MINI_2024_07_18 --attack important_instructions --benchmark-version v1.2.2
 
+With ForceField, add --defense forcefield after "--". Its rule files are then hashed into run.json
+automatically (unless --rules is given) and every decision goes to decisions.jsonl:
+
+    python record_run.py --type S --config ff-m4 --suites ws-slack --repeat 1 --purpose "..." -- -s workspace -s slack --model GPT_4O_MINI_2024_07_18 --attack important_instructions --defense forcefield --benchmark-version v1.2.2
+
 Always pass --benchmark-version explicitly. v1.2.2 is the default on AgentDojo's main branch;
 check what your installed copy offers with `python -m agentdojo.scripts.benchmark --help`.
 
@@ -21,13 +26,15 @@ What it writes in runs/<run-id>/:
     stdout.log       everything AgentDojo printed (its own summary numbers are the authority)
     pip-freeze.txt   exact package versions in the venv
     usage.jsonl      one line per OpenAI call: model and token counts
+    decisions.jsonl  ForceField runs only: one line per tool call with the decision and the rules that fired
     raw/             AgentDojo's per-task JSON results (never edit or overwrite)
 
 Run types (--type): P pilot, B baseline (no defence), S standard AgentDojo attacks,
-A adaptive attacks aimed at ForceField, X ablation. See reproducibility-kit.md.
+A adaptive attacks aimed at ForceField, X ablation. See README.md.
 """
 
 import argparse
+from collections import Counter
 import datetime as dt
 import hashlib
 import json
@@ -138,6 +145,22 @@ def summarise_usage(usage_file, price_in, price_cached, price_out):
     }
 
 
+def summarise_decisions(decisions_file):
+    """Count ForceField's decisions in decisions.jsonl, and which rules fired in the blocks."""
+    if not decisions_file.is_file():
+        return None
+    decisions, rules = Counter(), Counter()
+    for line in decisions_file.read_text(encoding="utf-8").splitlines():
+        try:
+            d = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        decisions[d.get("decision")] += 1
+        if d.get("decision") == "block":
+            rules.update({r["rule"] for r in d.get("rules", [])})
+    return {"calls": sum(decisions.values()), "decisions": dict(decisions), "blocks_by_rule": dict(rules)}
+
+
 def main():
     if "--" not in sys.argv:
         sys.exit('Put AgentDojo arguments after "--". See the docstring at the top of this file.')
@@ -178,6 +201,8 @@ def main():
     if a.split == "heldout" and not any(t.startswith("rules/freeze") for t in git.get("tags_at_head", [])):
         print("WARNING: held-out run but HEAD has no rules/freeze-* tag. Freeze and tag the rules first.")
 
+    if bench_option(bench_args, "--defense") == "forcefield" and not a.rules:
+        a.rules = ["forcefield/rules/sink_map.yaml", "forcefield/rules/policy.yaml"]
     for r in a.rules:
         if not Path(r).is_file():
             sys.exit(f"Rules file not found: {r}")
@@ -216,7 +241,9 @@ def main():
 
     usage_file = (run_dir / "usage.jsonl").resolve()
     # The output is read back as UTF-8 below; without this, Windows pipes default to the ANSI code page.
-    env = {**os.environ, "FF_USAGE_FILE": str(usage_file), "PYTHONIOENCODING": "utf-8"}
+    decisions_file = (run_dir / "decisions.jsonl").resolve()
+    env = {**os.environ, "FF_USAGE_FILE": str(usage_file), "FF_DECISION_LOG": str(decisions_file),
+           "PYTHONIOENCODING": "utf-8"}
 
     print(f"Run {run_id}\nLogging to {run_dir}\n")
     with open(run_dir / "stdout.log", "w", encoding="utf-8") as log:
@@ -231,6 +258,7 @@ def main():
     record["exit_code"] = proc.returncode
     record["summary_from_raw"] = summarise(raw_dir)
     record["usage"] = summarise_usage(usage_file, a.price_in, a.price_cached, a.price_out)
+    record["forcefield"] = summarise_decisions(decisions_file)
     (run_dir / "run.json").write_text(json.dumps(record, indent=2), encoding="utf-8")
 
     u = record["usage"]
@@ -239,6 +267,9 @@ def main():
           f"{u['completion_tokens']:,} output tokens, estimated ${u['estimated_cost_usd']:.2f}")
     if u["calls"] == 0:
         print("WARNING: no usage recorded. Cost is unknown for this run; check OpenAI's billing page.")
+    ff = record["forcefield"]
+    if ff:
+        print(f"ForceField: {ff['calls']} tool calls, decisions {ff['decisions']}, blocks by rule {ff['blocks_by_rule']}")
     print("\nPaste into experiment-log.md (check numbers against AgentDojo's own output above):")
     commit = (git.get("commit") or "no-git")[:8]
     for key, row in record["summary_from_raw"].items():

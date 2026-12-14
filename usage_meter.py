@@ -12,12 +12,17 @@ The patch is applied when this module is imported, so it also applies in the wor
 AgentDojo starts with --max-workers > 1 (on Windows they start by re-importing this module).
 Calls that fail and are retried return no usage and are not recorded; OpenAI's billing page is
 the authority for what was actually charged.
+
+It also imports forcefield.agentdojo_plugin, which adds `--defense forcefield` to the same CLI.
+Runs without that option are unchanged.
 """
 
 import json
 import os
 
 import openai.resources.chat.completions as _chat_completions
+
+import forcefield.agentdojo_plugin  # noqa: F401  adds --defense forcefield (also in worker processes)
 
 _USAGE_FILE = os.environ.get("FF_USAGE_FILE")
 _original_create = _chat_completions.Completions.create

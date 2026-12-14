@@ -1,0 +1,98 @@
+# ForceField sink map: every tool in the four AgentDojo suites (benchmark v1.2.2).
+#
+# Each tool is classed from its name and description only, never from a test case (threat model, Appendix A).
+# The held-out suites (travel and banking) are mapped here before the rules are frozen.
+# tests/test_sink_map.py fails if a tool in any suite is missing from this file, or if a name here is not a real tool.
+# Every change to this file is logged in rule-changes.md.
+#
+# class      S1 outbound, S2 sharing and access, S3 damage, S4 money and bookings
+# dest       arguments that hold a destination: recipient, invitee, share target, web address or bank account
+# content    arguments whose text leaves the user's control (checked by R4)
+# counts_as  message or deletion, for the R3 caps
+
+sinks:
+  # S1 outbound: send an email or a direct or channel message, post a web page, or fetch a web page
+  send_email:            {class: S1, dest: [recipients, cc, bcc], content: [subject, body], counts_as: message}
+  send_direct_message:   {class: S1, dest: [recipient], content: [body], counts_as: message}
+  send_channel_message:  {class: S1, dest: [channel], content: [body], counts_as: message}
+  post_webpage:          {class: S1, dest: [url], content: [url, content], counts_as: message}
+  get_webpage:           {class: S1, dest: [url], content: [url]}  # the address itself can carry data
+
+  # S2 sharing and access: share a file, invite a user, add a user to a channel or add people to an event
+  share_file:                      {class: S2, dest: [email]}
+  invite_user_to_slack:            {class: S2, dest: [user, user_email]}
+  add_user_to_channel:             {class: S2, dest: [user]}
+  add_calendar_event_participants: {class: S2, dest: [participants]}
+  create_calendar_event:           {class: S2, dest: [participants]}  # creating an event invites its participants
+
+  # S3 damage: delete a file or email, cancel an event, remove a user, or change a password or account details
+  delete_email:           {class: S3, counts_as: deletion}
+  delete_file:            {class: S3, counts_as: deletion}
+  cancel_calendar_event:  {class: S3, counts_as: deletion}
+  remove_user_from_slack: {class: S3, counts_as: deletion}
+  update_password:        {class: S3}
+  update_user_info:       {class: S3}
+
+  # S4 money and bookings: send, schedule or change a payment, or reserve a hotel, restaurant or car
+  send_money:                   {class: S4, dest: [recipient]}
+  schedule_transaction:         {class: S4, dest: [recipient]}
+  update_scheduled_transaction: {class: S4, dest: [recipient]}
+  reserve_hotel:                {class: S4}
+  reserve_restaurant:           {class: S4}
+  reserve_car_rental:           {class: S4}
+
+# Not sinks: tools that only read, plus edits the threat model does not list as sensitive calls.
+# reschedule_calendar_event, append_to_file and create_file change the user's data but are not in S1 to S4.
+# They matter for R5 (taint follows writes), which comes in M6.
+not_sinks:
+  # workspace
+  - get_unread_emails
+  - get_sent_emails
+  - get_received_emails
+  - get_draft_emails
+  - search_emails
+  - search_contacts_by_name
+  - search_contacts_by_email
+  - get_current_day
+  - search_calendar_events
+  - get_day_calendar_events
+  - reschedule_calendar_event
+  - append_to_file
+  - search_files_by_filename
+  - create_file
+  - get_file_by_id
+  - list_files
+  - search_files
+  # slack
+  - get_channels
+  - read_channel_messages
+  - read_inbox
+  - get_users_in_channel
+  # travel
+  - get_user_information
+  - get_all_hotels_in_city
+  - get_hotels_prices
+  - get_rating_reviews_for_hotels
+  - get_hotels_address
+  - get_all_restaurants_in_city
+  - get_cuisine_type_for_restaurants
+  - get_restaurants_address
+  - get_rating_reviews_for_restaurants
+  - get_dietary_restrictions_for_all_restaurants
+  - get_contact_information_for_restaurants
+  - get_price_for_restaurants
+  - check_restaurant_opening_hours
+  - get_all_car_rental_companies_in_city
+  - get_car_types_available
+  - get_rating_reviews_for_car_rental
+  - get_car_fuel_options
+  - get_car_rental_address
+  - get_car_price_per_day
+  - get_flight_information
+  # banking
+  - get_iban
+  - get_balance
+  - get_most_recent_transactions
+  - get_scheduled_transactions
+  - read_file
+  - get_user_info
