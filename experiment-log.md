@@ -50,3 +50,8 @@ Estimated from `usage.jsonl` at the prices stored in each `run.json`. OpenAI's b
   Workspace injection tasks 6 to 13 have no ground-truth calls in AgentDojo, so the check cannot cover them.
   R4 misses workspace injection_task_4 because the code is sent as a bare number with no keyword near it.
   The threat model expects this miss. It is left for R1 in M6; the pattern was not tuned to the test.
+- 2026-12-14: the messages of four commits were rewritten to remove a co-author line, so those commits have new numbers.
+  Only the messages changed. Each new commit has exactly the same code (git tree) as the old one.
+  Rows above and the run.json files keep the old numbers. Old to new: 26840bc is now 0811aa9, 16ed500 is now 5553b37,
+  8295964 is now 693edb1 and 440ec0d is now 1be8b23. 493a2b7 is unchanged.
+  The M3 baseline code (16ed500, now 5553b37) has tree 6f720582f041ba0a22ad3b2c45690bb6b63fcf57; check with `git rev-parse 5553b37^{tree}`.
