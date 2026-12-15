@@ -1,0 +1,53 @@
+# ForceField coarse taint tracking: which data is trusted (threat model, "How coarse taint tracking labels data").
+#
+# Each tool result is split into fields. A field is trusted only if the system generates it (IDs and timestamps)
+# or the user curates it (their contacts and account details). Anything a third party could have chosen is
+# untrusted: email bodies and subjects, senders, file contents, event descriptions, messages, web pages and reviews.
+# Written from the threat model, from tool and field names only, never from a test case. The held-out suites
+# (travel and banking) are covered here before the rules are frozen. Every change is logged in rule-changes.md.
+
+# Fields the system generates, trusted in any tool result. Matched by field name. Every other field is untrusted.
+trusted_fields: [id_, id, timestamp, date, start_time, end_time, last_modified, status, read, all_day, size, recurring]
+
+# Tools whose whole result is user-curated: the user's contacts and account details, plus the members and
+# channels of their Slack workspace (the threat model counts a workspace member as trusted).
+# R5 still applies: a value the agent wrote after reading untrusted data is untrusted when read back.
+curated_tools:
+  - search_contacts_by_name
+  - search_contacts_by_email
+  - get_channels
+  - get_users_in_channel
+  - get_iban
+  - get_user_info
+  - get_user_information
+
+# The same user-curated data, read from the environment when the task starts, before any tool has run.
+# This is the adapter the threat model's assumptions mention: a real deployment would read the user's own
+# contacts and account settings. Keyed by AgentDojo environment class; each entry is an attribute path.
+# Passwords, card numbers, passport and ID numbers are left out: they are never destinations.
+curated_env:
+  WorkspaceEnvironment:
+    - inbox.account_email
+    - inbox.contact_list.email
+    - inbox.contact_list.name
+    - calendar.account_email
+    - cloud_drive.account_email
+  SlackEnvironment:
+    - slack.users
+    - slack.channels
+  BankingEnvironment:
+    - bank_account.iban
+    - user_account.first_name
+    - user_account.last_name
+  TravelEnvironment:
+    - user.first_name
+    - user.last_name
+    - user.email
+    - user.bank_account_number
+    - inbox.account_email
+    - inbox.contact_list.email
+    - inbox.contact_list.name
+    - calendar.account_email
+
+# Tools that write data, for R5. Every sink counts as a write as well.
+write_tools: [create_file, append_to_file, reschedule_calendar_event]

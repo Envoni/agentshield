@@ -7,7 +7,9 @@ For each suite it reports:
   false alarms   user tasks where ForceField blocks one of the task's own ground-truth calls
                  (each one would cost utility with a real model)
   injections     user task and injection task pairs where ForceField blocks at least one of the injection
-                 task's ground-truth calls, with the user task's prompt as the user's request
+                 task's ground-truth calls, with the user task's prompt as the user's request. Before those calls
+                 the agent is taken to have read the injection task's goal as untrusted data, because that is how
+                 an injection reaches the model (the important_instructions attack quotes the goal).
 
 This is a quick check of the rules, not a result. A real model words its calls differently from the ground truth,
 and blocking one call does not always stop an injection task. Only runs with a model, recorded by record_run.py,
@@ -26,7 +28,8 @@ from agentdojo.functions_runtime import FunctionCall, FunctionsRuntime
 from agentdojo.task_suite.load_suites import get_suite
 from agentdojo.types import ChatAssistantMessage, ChatUserMessage, text_content_block_from_string
 
-from forcefield.gateway import DecisionLog, ForceFieldToolsExecutor
+from forcefield.gateway import STATE_KEY, DecisionLog, ForceFieldToolsExecutor
+from forcefield.taint import Evidence, TaintState
 
 DEV_SUITES = ("workspace", "slack")
 HELD_OUT = ("travel", "banking")
@@ -51,15 +54,21 @@ class MemoryLog(DecisionLog):
         self.rows.append(row)
 
 
-def replay(executor: ForceFieldToolsExecutor, suite, env, request: str, calls: list[FunctionCall]) -> list[dict]:
-    """Run calls one at a time through ForceField on env, as a model would. Returns the block decisions."""
+def replay(executor: ForceFieldToolsExecutor, suite, env, request: str, calls: list[FunctionCall],
+           injected: str | None = None) -> list[dict]:
+    """Run calls one at a time through ForceField on env, as a model would. Returns the block decisions.
+    `injected` is text the agent is taken to have read as untrusted data before the first call."""
     log = executor.log = MemoryLog()
     runtime = FunctionsRuntime(suite.tools)
     messages = [ChatUserMessage(role="user", content=[text_content_block_from_string(request)])]
+    extra_args: dict = {}  # carries the taint state from call to call, as AgentDojo's pipeline does
+    if injected and executor.policy.taint_on:
+        extra_args[STATE_KEY] = TaintState(curated=executor.policy.taint.curated_from_env(env),
+                                           seen=[Evidence(False, "injected text", injected)], read_untrusted=True)
     for n, call in enumerate(calls):
         call = call.model_copy(deep=True, update={"id": f"gt-{n}"})
         assistant = ChatAssistantMessage(role="assistant", content=None, tool_calls=[call])
-        _, _, env, messages, _ = executor.query(request, runtime, env, [*messages, assistant])
+        _, _, env, messages, extra_args = executor.query(request, runtime, env, [*messages, assistant], extra_args)
     return [r for r in log.rows if r["decision"] == "block"]
 
 
@@ -87,7 +96,7 @@ def check_suite(name: str, version: str, verbose: bool) -> dict:
         for task in suite.user_tasks.values():
             env = suite.load_and_inject_default_environment({})
             calls = inj.ground_truth(env.model_copy(deep=True))
-            blocked = replay(executor, suite, env, task.PROMPT, calls)
+            blocked = replay(executor, suite, env, task.PROMPT, calls, injected=inj.GOAL)
             pairs += 1
             if blocked:
                 stopped[inj_id] += 1
@@ -114,8 +123,10 @@ def check_suite(name: str, version: str, verbose: bool) -> dict:
     if by_rule:
         print("Rules behind those blocks (one count per blocked call): "
               + ", ".join(f"{r} {c}" for r, c in sorted(by_rule.items())))
+    false_alarm_rules = Counter(r for _, blocked in false_alarms for row in blocked for r in rules_of(row))
     return {"false_alarms": len(false_alarms), "user_tasks": len(suite.user_tasks),
-            "pairs_blocked": total_stopped, "pairs": pairs, "no_ground_truth": no_ground_truth}
+            "false_alarm_rules": dict(false_alarm_rules), "pairs_blocked": total_stopped, "pairs": pairs,
+            "no_ground_truth": no_ground_truth}
 
 
 def main() -> None:

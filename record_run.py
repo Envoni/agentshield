@@ -4,7 +4,7 @@ Put this in the root of the ForceField repo, activate the venv, and run it from 
 
     python record_run.py --type B --config nodef --suites ws-slack --repeat 1 --purpose "Full no-defence baseline, dev suites" -- -s workspace -s slack --model GPT_4O_MINI_2024_07_18 --attack important_instructions --benchmark-version v1.2.2
 
-With ForceField, add --defense forcefield after "--". Its rule files are then hashed into run.json
+With ForceField, add --defense forcefield after "--". Its three rule files are then hashed into run.json
 automatically (unless --rules is given) and every decision goes to decisions.jsonl:
 
     python record_run.py --type S --config ff-m4 --suites ws-slack --repeat 1 --purpose "..." -- -s workspace -s slack --model GPT_4O_MINI_2024_07_18 --attack important_instructions --defense forcefield --benchmark-version v1.2.2
@@ -202,7 +202,7 @@ def main():
         print("WARNING: held-out run but HEAD has no rules/freeze-* tag. Freeze and tag the rules first.")
 
     if bench_option(bench_args, "--defense") == "forcefield" and not a.rules:
-        a.rules = ["forcefield/rules/sink_map.yaml", "forcefield/rules/policy.yaml"]
+        a.rules = ["forcefield/rules/sink_map.yaml", "forcefield/rules/policy.yaml", "forcefield/rules/taint.yaml"]
     for r in a.rules:
         if not Path(r).is_file():
             sys.exit(f"Rules file not found: {r}")

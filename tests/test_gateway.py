@@ -148,11 +148,13 @@ class PluginTest(unittest.TestCase):
 
 
 class OfflineCheckTest(unittest.TestCase):
-    def test_no_false_alarms_on_slack_ground_truth(self):
+    def test_slack_ground_truth(self):
         with contextlib.redirect_stdout(io.StringIO()):
             result = check_suite("slack", "v1.2.2", verbose=False)
-        self.assertEqual(0, result["false_alarms"])
-        self.assertGreater(result["pairs_blocked"], 0)
+        # R1's known cost: tasks whose destination is only in a message or on a web page are blocked.
+        # No other rule may block a user task's own calls.
+        self.assertEqual({"R1"}, set(result["false_alarm_rules"]))
+        self.assertEqual(result["pairs"], result["pairs_blocked"])
 
 
 if __name__ == "__main__":

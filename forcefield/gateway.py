@@ -4,10 +4,15 @@ ForceFieldToolsExecutor takes the place of AgentDojo's ToolsExecutor. It checks 
 before the call runs. An allowed call runs exactly as it would without ForceField. A blocked call does not run:
 the model gets a tool error in its place, so the task can carry on without it.
 
+After the allowed calls have run, each result is split into fields and labelled trusted or untrusted (taint.py).
+The labels are kept for the rest of the task in AgentDojo's extra_args, which the pipeline passes from turn to turn
+and starts empty for every task. The user-curated data is read from the environment at the task's first tool call,
+before any tool has run.
+
 Every decision is written as one JSON line (R6). The log file is named by the environment variable FF_DECISION_LOG;
 record_run.py sets it to runs/<run id>/decisions.jsonl. Each line holds the task, the tool, its sink class, the
-decision, the rules that fired and why, the arguments (long text cut short) and the rule-file fingerprint.
-Where each argument came from is added with taint tracking in M6.
+decision, the rules that fired and why, where each destination was seen, the arguments (long text cut short)
+and the rule-file fingerprint.
 """
 
 from __future__ import annotations
@@ -27,8 +32,10 @@ from agentdojo.logging import Logger
 from agentdojo.types import ChatMessage, ChatToolResultMessage, text_content_block_from_string
 
 from forcefield.policy import RULE_NAMES, Decision, Policy, TaskCounts
+from forcefield.taint import TaintState, written_values
 
 LOG_ENV = "FF_DECISION_LOG"
+STATE_KEY = "forcefield_taint"  # this task's TaintState in extra_args
 BLOCK_PREFIX = "ForceField blocked this tool call"
 MAX_ARG_CHARS = 300
 
@@ -89,13 +96,16 @@ def task_context() -> dict:
 
 
 class DecisionLog:
+    """path None: FF_DECISION_LOG was not set, so warn once. An empty string: logging was turned off on purpose."""
+
     def __init__(self, path: str | Path | None):
         self.path = Path(path) if path else None
+        self.warn = path is None
 
     def write(self, row: dict) -> None:
         global _warned_no_log
         if self.path is None:
-            if not _warned_no_log:
+            if self.warn and not _warned_no_log:
                 logging.warning("%s is not set, so ForceField decisions are not being logged.", LOG_ENV)
                 _warned_no_log = True
             return
@@ -131,6 +141,10 @@ class ForceFieldToolsExecutor(ToolsExecutor):
         last = messages[-1]
         calls = list(last["tool_calls"])
         counts = counts_so_far(self.policy, messages[:-1])
+        state: TaintState | None = None
+        if self.policy.taint_on:
+            state = extra_args.get(STATE_KEY)
+            state = state.copy() if state else TaintState(curated=self.policy.taint.curated_from_env(env))
         tool_names = {t.name for t in runtime.functions.values()}
         context = task_context()
         first_index = sum(1 for m in messages if m["role"] == "tool")
@@ -144,7 +158,7 @@ class ForceFieldToolsExecutor(ToolsExecutor):
                 self._log(context, first_index + i, call, None, "skip")
                 continue
             convert_list_args(call)
-            decision = self.policy.check_call(call.function, call.args, query, counts)
+            decision = self.policy.check_call(call.function, call.args, query, counts, state)
             if decision.blocked:
                 blocked[i] = ChatToolResultMessage(
                     role="tool",
@@ -159,12 +173,49 @@ class ForceFieldToolsExecutor(ToolsExecutor):
             self._log(context, first_index + i, call, decision, "block" if decision.blocked else "allow")
 
         # Run the allowed calls through AgentDojo's own executor, then put every result back in the model's order.
-        _, runtime, env, ran_messages, extra_args = super().query(
-            query, runtime, env, [*messages[:-1], {**last, "tool_calls": to_run}], extra_args
-        )
-        ran = iter(ran_messages[len(messages):])
+        # The formatter is wrapped only to keep a copy of each raw result for the taint labels; the text the model
+        # sees is unchanged.
+        raw_results: list = []
+        formatter = self.output_formatter
+
+        def keep_raw(result):
+            raw_results.append(result)
+            return formatter(result)
+
+        self.output_formatter = keep_raw
+        try:
+            _, runtime, env, ran_messages, extra_args = super().query(
+                query, runtime, env, [*messages[:-1], {**last, "tool_calls": to_run}], extra_args
+            )
+        finally:
+            self.output_formatter = formatter
+        ran_results = list(ran_messages[len(messages):])
+        if state is not None:
+            self._update_taint(state, to_run, ran_results, raw_results, tool_names)
+            extra_args = {**extra_args, STATE_KEY: state}
+        ran = iter(ran_results)
         results = [blocked[i] if i in blocked else next(ran) for i in range(len(calls))]
         return query, runtime, env, [*messages, *results], extra_args
+
+    def _update_taint(self, state: TaintState, ran_calls: list[FunctionCall], ran_results: list[ChatToolResultMessage],
+                      raw_results: list, tool_names: set[str]) -> None:
+        """Label the results of the calls that just ran, in order. AgentDojo formats a result for every call to a
+        real tool, so raw_results lines up with those calls. A call that ends in an error adds nothing."""
+        raw = iter(raw_results)
+        after_untrusted = state.read_untrusted  # calls in this turn were chosen after everything read so far
+        r5 = "R5" in self.policy.enabled
+        for call, message in zip(ran_calls, ran_results):
+            if call.function == EMPTY_FUNCTION_NAME or call.function not in tool_names:
+                continue
+            result = next(raw, None)
+            if message.get("error"):
+                continue
+            if after_untrusted and self.policy.is_write(call.function):
+                state.written |= written_values(call.args)
+            evidence = self.policy.taint.label(call.function, result, state.written if r5 else set())
+            state.seen.extend(evidence)
+            if any(not e.trusted for e in evidence):
+                state.read_untrusted = True
 
     def _log(self, context: dict, index: int, call: FunctionCall, decision: Decision | None, outcome: str) -> None:
         self.log.write({
@@ -175,6 +226,7 @@ class ForceFieldToolsExecutor(ToolsExecutor):
             "sink_class": decision.sink_class if decision else None,
             "decision": outcome,
             "rules": [{"rule": f.rule, "reason": f.reason} for f in decision.findings] if decision else [],
+            "sources": shorten(decision.sources) if decision else [],
             "args": shorten(dict(call.args)),
             "ruleset": self.policy.version,
         })

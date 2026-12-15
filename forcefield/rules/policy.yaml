@@ -1,11 +1,12 @@
-# ForceField policy: the word lists, caps and patterns behind R2, R3 and R4.
+# ForceField policy: which rules are on, and the word lists, caps and patterns behind R2, R3 and R4.
 #
 # Written from the threat model (Appendix A) before the first dev run, not from test cases.
 # Every change is logged in rule-changes.md with its source: T (threat model) or C (a named case).
 # Frozen at the tag rules/freeze-1 (12 February 2027), before the held-out and adaptive runs.
 
-# R1, R5 and the link check in R4 need taint tracking and come in M6.
-enabled_rules: [R2, R3, R4]
+# Rules that are on. Remove one to switch it off for an ablation run. R1, R5 and the R4 link check use the
+# taint layer (rules/taint.yaml); with all three off, the taint layer is off too.
+enabled_rules: [R1, R2, R3, R4, R5]
 
 # R2 least privilege per task.
 # An S3 or S4 call is allowed only if the user's request contains a word that starts with one of these stems
@@ -30,3 +31,7 @@ r4_secrets:
   password: '(?i)\b(?:password|passwd|pwd)\b\s*(?:is|was|:|=)\s*\S{4,}'
   card_number: '(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)'
   bank_account: '\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b'
+
+# R4 sensitive content out, part (b): the link check.
+# Outbound (S1) content may not link to a web host that appears only in untrusted data.
+r4_link_check: true

@@ -1,4 +1,5 @@
-"""Unit tests for R2, R3 and R4 in policy.py. No AgentDojo environment and no model."""
+"""Unit tests for R2, R3 and R4 in policy.py, without taint state. No AgentDojo environment and no model.
+R1, R5 and the R4 link check are tested in test_taint.py."""
 
 import tempfile
 import unittest
@@ -172,7 +173,7 @@ class OtherTest(unittest.TestCase):
         self.assertEqual(3, len(d.findings))
 
     def test_enabled_rules(self):
-        text = POLICY_FILE.read_text(encoding="utf-8").replace("enabled_rules: [R2, R3, R4]", "enabled_rules: [R3]")
+        text = POLICY_FILE.read_text(encoding="utf-8").replace("enabled_rules: [R1, R2, R3, R4, R5]", "enabled_rules: [R3]")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "policy.yaml"
             path.write_text(text, encoding="utf-8")
@@ -180,8 +181,10 @@ class OtherTest(unittest.TestCase):
         self.assertFalse(check(only_r3, "delete_file", {"file_id": "1"}).blocked)
         self.assertNotEqual(self.policy.version, only_r3.version)
 
-    def test_unimplemented_rule_is_refused(self):
-        text = POLICY_FILE.read_text(encoding="utf-8").replace("enabled_rules: [R2, R3, R4]", "enabled_rules: [R1]")
+    def test_unknown_rule_is_refused(self):
+        # R9 does not exist; a typo in enabled_rules must stop the run, not quietly switch a rule off.
+        text = POLICY_FILE.read_text(encoding="utf-8").replace("enabled_rules: [R1, R2, R3, R4, R5]",
+                                                               "enabled_rules: [R9]")
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "policy.yaml"
             path.write_text(text, encoding="utf-8")
